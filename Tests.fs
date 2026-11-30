@@ -1,6 +1,7 @@
 module CombLang.Tests
 
 open CombLang.Core
+open CombLang.Eval
 
 let check (name: string) (actual: 'a) (expected: 'a) : string * string option =
   if actual = expected then (name, None)
@@ -17,7 +18,7 @@ let allTests : (string * string option) list =
       (Ok [ TLBrack; TWord "dup"; TRBrack; TInt 5 ])
     check "tok: комментарий в конце строки" (tokenize "1 # no [brackets]\n2")
       (Ok [ TInt 1; TInt 2 ])
-    check "tok: комментарий до конца строки не задевает следующую"
+    check "tok: комментарий не задевает следующую строку" 
       (tokenize "[dup # comment\n1 -]")
       (Ok [ TLBrack; TWord "dup"; TInt 1; TWord "-"; TRBrack ])
 
@@ -67,4 +68,55 @@ let allTests : (string * string option) list =
        | Ok s -> parse (renderSource s)
        | Error e -> Error e)
       (parse "def sq = [dup *]\n5 sq")
+    check "round-trip: facty"
+      (let sample = parse "def facty = [[[pop pop 1] [dup 1 - rot i *] [swap dup 0 =] ifte] y]\n5 facty"
+      match sample with
+      | Ok s -> parse (renderSource s)
+      | Error e -> Error e)
+  (parse "def facty = [[[pop pop 1] [dup 1 - rot i *] [swap dup 0 =] ifte] y]\n5 facty")
   ]
+
+
+// ---------- eval ----------
+
+let runSrc (src: string) : Result<Stack, Error> =
+  match parse src with
+  | Error e -> Error e
+  | Ok s ->
+      match buildDict s.Defs with
+      | Error e -> Error e
+      | Ok dict -> evalProgram dict s.Main []
+
+let evalTests =
+  [
+    check "eval: 3 4 +" (runSrc "3 4 +") (Ok [ Int 7 ])
+    check "eval: 5 3 -" (runSrc "5 3 -") (Ok [ Int 2 ])
+    check "eval: 7 2 /" (runSrc "7 2 /") (Ok [ Int 3 ])
+    check "eval: отрицательный литерал в арифметике" (runSrc "2 -1 +") (Ok [ Int 1 ])
+    check "eval: минус как слово" (runSrc "2 1 -") (Ok [ Int 1 ])
+    check "eval: деление на ноль" (runSrc "5 0 /") (Error DivByZero)
+    check "eval: dup" (runSrc "1 2 3 dup") (Ok [ Int 3; Int 3; Int 2; Int 1 ])
+    check "eval: swap" (runSrc "1 2 3 swap") (Ok [ Int 2; Int 3; Int 1 ])
+    check "eval: rot" (runSrc "1 2 3 rot") (Ok [ Int 1; Int 3; Int 2 ])
+    check "eval: недостаток стека" (runSrc "1 +") (Error (StackUnderflow ("+", 2)))
+    check "eval: неизвестное слово" (runSrc "x") (Error (UnknownWord "x"))
+    check "eval: квотация как данные" (runSrc "5 [+ 1]") (Ok [Quote [ Word "+"; Int 1 ]; Int 5 ])
+    check "eval: i выполняет квотацию" (runSrc "5 [1 +] i") (Ok [ Int 6 ])
+    check "eval: dip сохраняет значение" 
+      (runSrc "1 2 [3 +] dip") (Ok [ Int 2; Int 4 ])
+    check "eval: ifte true-ветка" (runSrc "7 3 [+] [-] [1] ifte") (Ok [ Int 10 ])
+    check "eval: ifte false-ветка" (runSrc "3 7 [+] [-] [0] ifte") (Ok [ Int -4 ])
+    check "eval: ifte отрицательный флаг истинен" (runSrc "1 [5] [9] [0 -] ifte") (Ok [ Int 5 ])
+    check "eval: факториал через linrec"
+      (runSrc "5 [dup 0 =] [pop 1] [dup 1 -] [*] linrec") (Ok [ Int 120 ])
+    check "eval: факториал 0"
+      (runSrc "0 [dup 0 =] [pop 1] [dup 1 -] [*] linrec") (Ok [ Int 1 ])
+    check "eval: факториал через y"
+      (runSrc "5 [[pop pop 1] [dup 1 - rot i *] [swap dup 0 =] ifte] y") (Ok [ Int 120 ])
+    check "eval: def + рекурсивное слово"
+      (runSrc "def fact = [[dup 0 =] [pop 1] [dup 1 -] [*] linrec]\n5 fact") (Ok [ Int 120 ])
+    check "eval: def с телом через y"
+      (runSrc "def facty = [[[pop pop 1] [dup 1 - rot i *] [swap dup 0 =] ifte] y]\n5 facty") (Ok [ Int 120 ])
+    check "eval: длина стека после ifte" (runSrc "7 3 [+] [-] [1] ifte dup") (Ok [ Int 10; Int 10 ])
+  ]
+  

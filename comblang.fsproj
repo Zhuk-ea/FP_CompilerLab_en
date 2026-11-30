@@ -7,8 +7,10 @@
 
   <ItemGroup>
     <Compile Include="Core.fs" />
+    <Compile Include="Eval.fs" />
     <Compile Include="Tests.fs" />
     <Compile Include="Program.fs" />
   </ItemGroup>
+
 
 </Project>

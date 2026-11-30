@@ -25,6 +25,7 @@ type Error =
   | Redefinition of string
   | DefNotTopLevel
   | ParseError of string
+  | BadOperand of string 
 
 let primitives =
   set [ "+"; "-"; "*"; "/"; "="; "<"; ">"; "<="
@@ -157,3 +158,13 @@ let renderSource (s: Source) : string =
     |> List.map (fun d -> "def " + d.Name + " = [" + renderProgram d.Body + "]")
   (defLines @ [ renderProgram s.Main ])
   |> String.concat "\n"
+
+
+let formatError = function
+    | StackUnderflow (w, n) -> sprintf "недостаток стека: %s ждёт %d" w n
+    | UnknownWord w         -> sprintf "неизвестное слово: %s" w
+    | DivByZero             -> "деление на ноль"
+    | Redefinition w        -> sprintf "переопределение: %s" w
+    | DefNotTopLevel        -> "def допустим только на верхнем уровне"
+    | ParseError msg        -> sprintf "ошибка разбора: %s" msg
+    | BadOperand msg        -> sprintf "неверный операнд: %s" msg
