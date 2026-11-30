@@ -1,0 +1,23 @@
+# Сборка
+bin/
+obj/
+
+# dotnet-артефакты
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Тестовые результаты
+TestResults/
+
+# Rider
+.idea/
+*.sln.iml
+
+# VS Code
+.vscode/
+
+# ОС-файлы
+.DS_Store
+Thumbs.db
