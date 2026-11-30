@@ -128,6 +128,7 @@ let parse (src: string) : Result<Source, Error> =
   | Error e -> Error e
   | Ok toks -> parseTop [] [] toks
 
+
 // ---------- Словарь ----------
 
 let buildDict (defs: Def list) : Result<Map<string, Program>, Error> =
