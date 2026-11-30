@@ -1,0 +1,4 @@
+# Факториал через linrec.
+# linrec [P] [T] [E1] [E2]: если P истинно — T; иначе E1, recurse, E2.
+def fact = [[dup 0 =] [pop 1] [dup 1 -] [*] linrec]
+5 fact

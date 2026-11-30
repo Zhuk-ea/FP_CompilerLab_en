@@ -1,0 +1,5 @@
+# Модуль числа через ifte.
+# [THEN] [ELSE] [COND] ifte
+def abs = [dup [0 swap -] [] [0 <] ifte]
+-5 abs
+5 abs

@@ -54,8 +54,34 @@ let runTests () : int =
     printfn "\n%d/%d passed" (allTestsCombined.Length - failed) allTestsCombined.Length
     if failed > 0 then 1 else 0
 
+let runFile (path: string) : int =
+    if not (System.IO.File.Exists path) then
+        printfn "file not found: %s" path
+        1
+    else
+        match System.IO.File.ReadAllText path |> parse with
+        | Error e ->
+            printfn "error: %s" (formatError e)
+            1
+        | Ok src ->
+            match buildDict src.Defs with
+            | Error e ->
+                printfn "error: %s" (formatError e)
+                1
+            | Ok dict ->
+                match evalProgram dict src.Main [] with
+                | Ok st ->
+                    if st <> [] then printfn "%s" (printStack st)
+                    0
+                | Error e ->
+                    printfn "error: %s" (formatError e)
+                    1
+
 [<EntryPoint>]
 let main argv =
     match argv with
     | [| "--test" |] -> runTests ()
-    | _ -> repl Map.empty None; 0
+    | [| path |]     -> runFile path
+    | _ ->
+        repl Map.empty None
+        0

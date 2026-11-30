@@ -1,0 +1,4 @@
+# Факториал через Y-комбинатор (слово y).
+# Q видит [self; n] на стеке.
+def facty = [[[pop pop 1] [dup 1 - rot i *] [swap dup 0 =] ifte] y]
+5 facty

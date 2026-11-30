@@ -1,88 +1,147 @@
-# FuncPro Homework: Implementing Functional Programming Language!
+## CombLang
 
-The goal of this homework is to invent your own functional programming language and develop an interpreter or compiler for it.
+**CombLang** — конкатенативный point-free язык на комбинаторной логике. В нём **рекурсия — примитив языка, а не библиотечная функция**, и **типы проверяются по форме стека, а не по форме значений**. Оба свойства вытекают из отсутствия переменных: раз нет имён — нет и `letrec`, поэтому рекурсию дают комбинаторы (`linrec`, `y`); раз нет переменных — единственное, что можно проверить статически, это баланс стека. Отказ от переменных не ослабляет язык, а заменяет две стандартные вещи (рекурсию через `letrec`, типы по значениям) на две другие (рекурсию через комбинаторы, типизацию по стековым эффектам).
 
-You can complete this laboratory work in a group of 2 or 3 people (or more - but this requires instructor's approval):
+### Соглашение о стеке
 
-* 1-2 people - compiler/interpreter + example programs + brief documentation in README.md (you can replace this file with your own documentation)
-* 2-3 people - compiler/interpreter + example programs + more detailed documentation on GitHub Pages
-* 3 or more people - in addition to the above, may include the following:
-  - IDE in browser
-  - Jupyter Notebook support
-  - Translation to JavaScript so the program can be executed in a browser
-  - VS Code extensions
+Стек — список, **верхушка — правый элемент**: запись `a b` означает «`b` наверху, `a` под ним». Все эффекты записаны как `вход → выход` в этом порядке.
 
-## Task
+### Синтаксис
 
-Your goal is to invent and implement your own functional programming language. Requirements:
+Токены: целые числа (отрицательные — только слитно: `-5` — число, `- 5` — вычитание), слова, квотации `[ ... ]` (вкладываются). Композиция — запись подряд. Комментарии от `#` до конца строки и **вырезаются везде, в том числе внутри квотаций**.
 
-* It should closely follow the functional programming paradigm, based on either [lambda calculus](https://en.wikipedia.org/wiki/Lambda_calculus) or [combinatory logic](https://en.wikipedia.org/wiki/Combinatory_logic).
-* It should be more or less universal, i.e., implement recursion. Ideally - Turing-complete.
-* At minimum, the language should allow you to program a function to calculate factorial.
+### Слова с фиксированными эффектами
 
-> Keep in mind that writing parsers is a tedious task, so try to make the language syntax as simple as possible.
+| Слово     | Эффект | Смысл                               |
+| --------- | ------ | ----------------------------------- |
+| `n`       | 0 → 1  | целое число                         |
+| `+ - * /` | 2 → 1  | арифметика                          |
+| = < > <=  | 2 → 1  | сравнение, результат `1`/`0`        |
+| `dup`     | 1 → 2  | копия верхушки                      |
+| `swap`    | 2 → 2  | обмен двух верхних                  |
+| `pop`     | 1 → 0  | сброс верхушки                      |
+| `rot`     | 3 → 3  | `x y z → y z x`                     |
+| `[Q]`     | 0 → 1  | квотация: значение, а не выполнение |
 
-For inspiration:
+### Комбинаторы (эффекты зависят от контекста — «неизвестны» для чекера)
 
-* Learn [LISP](https://books.ifmo.ru/file/pdf/1918.pdf) - a programming language with very simple syntax.
-* Combinatorial parsers and the [fparsec](https://www.quanttec.com/fparsec/) library if you want to implement a language with more complex syntax.
-* [Top-Down Parser in F#](https://github.com/fholm/Vaughan).
-* Interesting blog post about [parsing in F#](https://www.erikschierboom.com/2016/12/10/parsing-text-in-fsharp/).
-* Parsing using [FsLex and FsYacc](https://realfiction.net/posts/lexing-and-parsing-in-f/) tools (not recommended).
-* Implementation of [Scheme in F#](https://github.com/AshleyF/FScheme) - you can review this project for inspiration, but don't borrow code from it!
+| Слово    | Семантика                                                                                                                                                                                                                                                                                 |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `i`      | Снимает квотацию `[Q]`, выполняет её на текущем стеке.                                                                                                                                                                                                                                    |
+| `dip`    | `x [Q] dip`: снимает `[Q]`, снимает `x`, выполняет `Q`, кладёт `x` наверх. Если `Q : σ → τ`, то `dip : x σ [Q] → τ x`.                                                                                                                                                                    |
+| `ifte`   | `[THEN] [ELSE] [COND] ifte`: снимает три квотации, выполняет `COND`; **`0` — ложь, любое другое число на верхушке — истина**; по результату выполняет `THEN` или `ELSE` на стеке, оставшемся после снятия квотаций.                                                                       |
+| `linrec` | `[P] [T] [E1] [E2] linrec`: выполняет тест `P`; при истине — ветку `T`; иначе — `E1` (обычно оставляет на стеке исходный аргумент и уменьшенную копию над ним), рекурсивный вызов `linrec` с теми же четырьмя квотациями, затем `E2` (комбинирует результат рекурсии с результатом `E1`). |
+| `y`      | `n [Q] y`: снимает `[Q]`, кладёт на стек квотацию `[Q] y`, меняет её местами с `n` (`swap`), выполняет `Q`. То есть `Q` видит стек `[self] n`, где `self` — способ вызвать себя рекурсивно. Рекурсия происходит только при явном выполнении `self` через `i`.                             |
 
-## Evaluation Criteria
+Про `y`: квотация `[Q] y` кладётся **как данные** и сама по себе не вычисляется. Квотация исполняется только словами `i`, `dip`, `ifte`, `linrec` — поэтому наивного зацикливания eager-семантики нет, а `y` реализован нативным примитивом, как и `linrec`.
 
-* Project Statement: What makes your language or its implementation unique/interesting/excitement
-* Universality (Turing Completeness)
-* Sample programs (including factorial, but not limited to it)
-* Originality and beauty of syntax
-* Documentation
-* Beauty of implementation
+### Определения слов
 
-The preferred implementation language is F#.
+`def` допустим **только на верхнем уровне** (в REPL-строке или в файле до выполнения программы) и **может занимать несколько строк**: в REPL ввод накапливается до закрывающей скобки, в файле `def` заканчивается там, где закрыта квотация тела. **Повторное определение существующего слова — ошибка**; словарь растёт только новыми именами. Нет лексических областей видимости и нет локальных привязок: есть один глобальный словарь слов. Тело ищется в словаре **в момент вызова**, поэтому рекурсивные определения работают без специального механизма — слово ссылается само на себя по имени.
 
-In the documentation, explicitly list which language features you implemented:
+### Ошибки времени выполнения
 
-* [ ] Named variables (`let`)
-* [ ] Recursion
-* [ ] Lazy evaluation
-* [ ] Functions
-* [ ] Closures
-* [ ] Library functions: file input/output
-* [ ] Lists / Sequences
-* [ ] Library functions: lists/sequences
+- **Недостача стека** — слово, которому не хватило операндов, останавливает программу с сообщением, какое слово и сколько элементов ждало.
+- **Неверный тип операнда** — например, арифметика над квотацией.
+- **Деление на ноль** — ошибка времени выполнения.
+- **Неизвестное слово** — в словаре нет такого имени.
+- **Повторное определение** — `def` существующего слова.
+- **`def` не на верхнем уровне** — попытка определить слово внутри квотации или выполняемой программы.
+- **Integer overflow** не детектируется — ведёт себя как .NET `int`; факториал больше `12!` выходит за диапазон.
+- **Глубина рекурсии** ограничена размером стека .NET; очень глубокий `linrec`/`y` даёт `StackOverflowException` процесса.
 
-## Project Statement
+### Примеры
 
-An important part of the project is this project statement. Your goal is to invent a language and implement it in such a way that it would be original and exciting, making it different from standard tutorials on the internet, or the average implementation that a coding agent will create. Please describe why your project is interesting, how it differs from "average" implementation, and what are you especially proud of.
+Все примеры лежат в `examples/` и запускаются как `dotnet run -- examples/fact.comb`.
 
-## Use of Generative AI
+**Факториал через `linrec`:**
 
-You may or may not chose to use generative AI for implementation of your programming language. If you chose to use generative AI, you need to explicitly describe the process of using it: which prompts you were using, which tests suites you developed and how, did you use side-by-side documentation, etc. Also, even when using generative AI, it is your responsibility to ensure that project code is purely functional. 
+```
+def fact = [[dup 0 =] [pop 1] [dup 1 -] [*] linrec]
+5 fact        # [120]
+```
 
-> Using generative AI without explicitly indicating so is a violation of academic principles.
+**Факториал через Y-комбинатор:**
 
-## Repository
+```
+def facty = [[[pop pop 1] [dup 1 - rot i *] [swap dup 0 =] ifte] y]
+5 facty       # [120]
+```
 
-Please, fork this repository to your own GitHub and work on the project there. At the end of the project,
-you need to submit the link together with the video (more info provided by your instructor).
+**Модуль числа через `ifte`:**
 
-## Phased Work
+```
+def abs = [dup [0 swap -] [] [0 <] ifte]
+-5 abs        # [5]
+5 abs         # [5]
+```
 
-Since the project is quite large, it should be done in stages, uploading your code to GitHub at each stage:
+**Арифметика и отрицательные литералы:**
 
-* Stage 1: Development of abstract syntax tree and parser for your language + one sample program.
-* Stage 2: Development of interpreter/compiler for your language.
-* Stage 3: Writing example programs and documentation.
+```
+2 3 +          # [5]
+10 4 -         # [5 6]
+7 2 /          # [5 6 3]
+2 -1 +         # [5 6 3 1]
+5 3 -          # [5 6 3 1 2]
+```
 
-> Of course, you can change the language at later stages if you deem it necessary.
+**Композиция слов:**
+
+```
+def sq  = [dup *]
+def avg = [+ 2 /]
+5 sq           # [25]
+3 4 avg        # [3]
+```
+
+### Типизация
+
+Статическая проверка: у примитивов фиксированный эффект, чекер идёт слева направо и следит за высотой стека. У комбинаторов (`i`, `dip`, `ifte`, `linrec`, `y`) и пользовательских слов эффект **неизвестен**: их ветки и тела меняют высоту стека по-разному в зависимости от контекста, а без полиморфизма по «хвосту» стека честного вывода эффектов для них не существует. Встретив такое слово, чекер помечает остаток программы непроверенным и останавливается. Это осознанное ограничение дизайна, а не недоработка.
+
+### CombLang против лямбда-интерпретатора
+
+|Аспект|λ-интерпретатор (базовый)|CombLang|
+|---|---|---|
+|Переменные|`Var`, окружение `Map<id, expr>`|нет|
+|Абстракция|`Lam` → `Closure` с захваченным окружением|квотация — значение без окружения|
+|Рекурсия|`LetRec` + `RClosure`|примитивы `linrec` и `y`|
+|Условие|`Cond` по выражению|`ifte` по верхушке стека|
+|Типы|динамические, по форме значений|статические — эффекты стека; значения остаются динамическими|
+|Парсер|выражения, приоритеты, арности|три вида токенов|
+|`eval`|`expr → env → expr`|`(dict, program) → stack → Result<stack>`; словарь нужен для `def`|
+
+### Реализованные возможности
+
+* [ ] Named variables (`let`) — отсутствуют по дизайну: point-free язык не нуждается в именах, кроме словаря слов
+* [x] Recursion — `linrec`, `y`, рекурсивные определения через `def`
+* [ ] Lazy evaluation — не реализовано, `eval` строгий
+* [x] Functions — квотации как значения первого класса, применение через `i`
+* [ ] Closures — не имеют смысла: свободных переменных не существует, их роль играют квотации
+* [ ] Library functions: file input/output — внутри языка нет I/O-слов; есть CLI-режим запуска файла `dotnet run -- file.comb`
+* [ ] Lists / Sequences — stretch goal
+* [ ] Library functions: lists/sequences — stretch goal
+
+### Project Statement
+
+CombLang — это язык, в котором **рекурсия является примитивом**, а не библиотечной функцией, и в котором **типы проверяются по форме стека**, а не по форме значений. Оба свойства вытекают из отсутствия переменных: раз нет имён — нет и `letrec`, значит рекурсию дают комбинаторы (`linrec`, `y`); раз нет переменных — единственное, что можно проверить статически, это баланс стека. Отказ от переменных не ослабляет язык, а **заменяет** две стандартные вещи (рекурсию через `letrec`, типы по значениям) на две другие (рекурсию через комбинаторы, типизацию по стековым эффектам).
+
+В отличие от базового λ-интерпретатора с окружением `Map<id, expr>` и замыканиями, CombLang сводит всю семантику к одной чистой функции `(dict, program) → stack → Result<stack>`. Родословная — Joy и Factor; от них язык отличается тем, что структурная рекурсия — **примитив языка, а не библиотечная функция**.
+
+## Запуск
+
+```bash
+dotnet run                              # REPL
+dotnet run -- --test                    # прогнать тесты
+dotnet run -- examples/fact.comb        # выполнить файл
+```
 
 ## Authors
 
-Don't forget to mention your team in the README.md file, also indicating who did what. Also, the README.md file should include a brief guide to your language and some short code examples.
+| Name | Role in Project |
+|------|-----------------|
+| Жукова Елена Алексеевна | весь проект: дизайн языка, реализация, тесты, документация |
 
-Name | Role in Project
-------------------|---------------------
-... | ...
+### Использование AI
 
+Для начала AI использовался для накидывания идей для проекта (потому что у меня всегда с нуля что-то такое придумать проблемы). В начале использовался промпт: «Я делаю практиру по предмету Функциональное программирование, суть которой описана в файле. Подумай, какие есть варианты того, чем мой язык может отличаться от "базового"». После этого из кратких описаний идей была выбрана идея point-free языка на комбинаторной логике и развитие идеи промптом "Углуби идею point-free языка". После этого основная идея проекта была сформирована, и начался длительный процесс написания ТЗ, с использованием двух нейросетей, для того чтобы одна могла проверять другую; я же вытаскивала из их ответов основные идеи, убирая то, что не имело смысла, и таким образом корректировала направление работы. Далее работа была поделена на стадии соответственно требованиям задания. Во время выполнения первой части одной нейросети была дана задача реализовать то, что входит в первую стадию, основываясь на ТЗ, а второй была дана задача, не зная кода первой, написать идеи для тестов. После проверки осмысленности кода нейросети и идей тестов нейросети, ответственной за код, был передан список тестов на реализацию, и по итогам этих тестов было исправлено несколько ошибок. Далее рабочий файл `Program.fs` был разбит мной на четыре отдельных файла (`Core.fs`, `Eval.fs`, `Tests.fs`, `Program.fs`) для лучшей читаемости. Во второй части процесс работ был аналогичен, и в целом ИИ использовался для ускорения написания кода, генерации тестов, поиска ошибок в коде, а также для оформления README.
